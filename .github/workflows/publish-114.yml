@@ -1,0 +1,34 @@
+name: Publish signed Notch 1.1.4
+on:
+  push:
+    branches: [publish/notch-1.1.4]
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify APK and publish update
+        run: |
+          set -euo pipefail
+          echo 'beb2a1398f2e77901e6052252029af409ccc0ed11c46f0df48c122ed9eb3698a  NhacViec.apk' | sha256sum -c -
+          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          "$tools/aapt" dump badging NhacViec.apk > "$RUNNER_TEMP/badging"
+          grep -F "package: name='vn.nghianguyenlci.nhacviec' versionCode='16' versionName='1.1.4'" "$RUNNER_TEMP/badging"
+          mkdir previous
+          gh release download v1.1.3 -p NhacViec.apk -D previous
+          for file in NhacViec.apk previous/NhacViec.apk; do
+            "$tools/apksigner" verify --print-certs "$file" | grep -F '7903d762e971227f871eb062d05484ce76bd583cc497df6d8f5b405a6439142f'
+          done
+          test "$(gh api repos/$GITHUB_REPOSITORY/releases/latest --jq .tag_name)" = v1.1.3
+          jq -n --arg hash "$(sha256sum NhacViec.apk | cut -d' ' -f1)" '{tag:"v1.1.4",versionCode:16,sha256:$hash}' > update.json
+          gh release create v1.1.4 --target main --draft --title 'Notch 1.1.4' --notes 'Checklist công việc, tạo việc tương tự từ lịch sử, hoãn nhắc đến giờ tự chọn, họa tiết tối mềm hơn và icon cẩm thạch cố định.' NhacViec.apk update.json
+          gh release edit v1.1.4 --draft=false --latest
+          mkdir published
+          gh release download v1.1.4 -D published
+          cmp NhacViec.apk published/NhacViec.apk
+          cmp update.json published/update.json
+          test "$(gh api repos/$GITHUB_REPOSITORY/releases/latest --jq .tag_name)" = v1.1.4
