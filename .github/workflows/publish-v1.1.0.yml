@@ -1,0 +1,35 @@
+name: Publish signed Notch 1.1.0
+on:
+  push:
+    branches: [publish/notch-1.1.0]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check signature and publish APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -eu
+          sdk=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)
+          cd payload
+          curl -fsSL 'https://github.com/nghianguyenlci/NhacViec-Releases/releases/download/v1.0.9/NhacViec.apk' -o "$RUNNER_TEMP/previous.apk"
+          fingerprint() { "$sdk" verify --print-certs "$1" | sed -nE 's/^(Signer #1|V[0-9.]+ Signer:) certificate SHA-256 digest: //p' | sort -u; }
+          previous=$(fingerprint "$RUNNER_TEMP/previous.apk")
+          test -n "$previous"
+          test "$(fingerprint NhacViec.apk)" = "$previous"
+          sha=$(sha256sum NhacViec.apk | cut -d' ' -f1)
+          jq -e --arg sha "$sha" '.tag == "v1.1.0" and .versionCode == 12 and .sha256 == $sha' update.json
+          gh release create v1.1.0 --target '8da22b15c1eb30b9d4c091a19b2c7d8085325932' --draft --title 'Notch 1.1.0' --notes 'Bốn bảng màu Cẩm thạch, Hổ phách, Thạch Anh và Đại dương cho giao diện, biểu tượng và họa tiết. Cập nhật qua Cài đặt → Cập nhật phiên bản.' NhacViec.apk update.json
+          gh release edit v1.1.0 --draft=false --latest
+          for attempt in $(seq 1 12); do
+            if curl -fsSL "https://github.com/$GH_REPO/releases/latest/download/update.json" -o "$RUNNER_TEMP/live.json" && cmp -s update.json "$RUNNER_TEMP/live.json"; then break; fi
+            sleep 5
+          done
+          cmp update.json "$RUNNER_TEMP/live.json"
+          curl -fsSL "https://github.com/$GH_REPO/releases/download/v1.1.0/NhacViec.apk" -o "$RUNNER_TEMP/live.apk"
+          cmp NhacViec.apk "$RUNNER_TEMP/live.apk"
